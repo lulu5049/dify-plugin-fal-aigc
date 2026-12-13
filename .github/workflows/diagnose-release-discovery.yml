@@ -21,6 +21,10 @@ jobs:
           sources = {
               "github_api": "https://api.github.com/repos/lulu5049/dify-plugin-fal-aigc/releases?per_page=10",
               "dify_ungh": "https://ungh.cc/repos/lulu5049/dify-plugin-fal-aigc/releases",
+              "ungh_query_bypass": "https://ungh.cc/repos/lulu5049/dify-plugin-fal-aigc/releases?fresh=dec13",
+              "ungh_owner_case": "https://ungh.cc/repos/Lulu5049/dify-plugin-fal-aigc/releases",
+              "ungh_repo_case": "https://ungh.cc/repos/lulu5049/Dify-Plugin-Fal-Aigc/releases",
+              "ungh_latest": "https://ungh.cc/repos/lulu5049/dify-plugin-fal-aigc/releases/latest",
           }
           for name, url in sources.items():
               print(f"== {name}: {url} ==")
@@ -30,7 +34,11 @@ jobs:
                       body = res.read(500000)
                       doc = json.loads(body)
                       releases = doc.get("releases", []) if isinstance(doc, dict) else doc
-                      print("HTTP", res.status, "release_count", len(releases))
+                      print("HTTP", res.status, "release_count", len(releases),
+                            "cache_control", res.headers.get("Cache-Control"),
+                            "age", res.headers.get("Age"), "cache_status", res.headers.get("CF-Cache-Status"))
+                      if isinstance(doc, dict) and "release" in doc and not releases:
+                          print("single_release", doc.get("release"))
                       for entry in releases[:3]:
                           print("tag", entry.get("tag", entry.get("tag_name")), "assets", [a.get("downloadUrl", a.get("name")) for a in entry.get("assets", [])][:4])
               except Exception as exc:
