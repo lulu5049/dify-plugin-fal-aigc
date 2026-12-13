@@ -1,42 +1,45 @@
-# Video Studio for fal.ai
+## Overview
 
-Build a multi-shot video from a prompt, a storyboard image, or existing clips. This independent Dify tool plugin uses your fal account. It is maintained by lulu5049 and is not affiliated with fal or MiniMax.
+Video Studio for fal.ai lets you generate images and video clips, merge clips into a single video, and retrieve results from earlier jobs in Dify.
 
-[Source repository](https://github.com/lulu5049/Dify-Plugin-Fal-Aigc) · [Support and bug reports](https://github.com/lulu5049/Dify-Plugin-Fal-Aigc/issues) · [Privacy](PRIVACY.md)
+## Configuration
 
-Maintainer contact: oneera.lulu@gmail.com
+1. Install **Video Studio for fal.ai** in Dify.
+2. Create a key on the [fal API Keys page](https://fal.ai/dashboard/keys). Check that your account has model access and sufficient credit.
+3. Open **Tools → Video Studio for fal.ai** and paste the key into **Fal API Key**. The plugin connects to `queue.fal.run` over HTTPS.
 
-## Installation and credentials
+## Tool Features
 
-1. Use a Dify workspace that permits plugin installation. If your administrator permits local packages, choose Plugins, Install Plugin, Local File and select the release's .difypkg file. For GitHub installation, use the source repository above and select the matching release asset.
-2. Sign in to [fal](https://fal.ai/dashboard/keys), create an API key with inference access, and confirm your account has access to the selected models. Check [pricing](https://fal.ai/pricing) first. Generation and merging can incur costs.
-3. Open the plugin's provider settings. Paste the key alone into **Fal API Key** and save. Saving checks the key format locally. Only an actual API request verifies access. Never put the key in a prompt, exported workflow, screenshot, or issue.
-4. In Dify Studio, add a tool node and select a tool below. The runtime needs outbound HTTPS access to queue.fal.run. Media supplied by URL must be accessible to fal without a browser login. Your browser or Dify may need access to the returned media host to display previews.
+### Z-Image Turbo — Generate Image
 
-## Tools and outputs
+Enter a prompt to generate a 16:9 image by default. Choose a different size or set a seed as needed. Use `image_url` as a reference frame for video generation.
 
-| Tool | Inputs and defaults | Output |
-| --- | --- | --- |
-| Z-Image Turbo | Prompt, optional size and seed. One 16:9 JPEG, 8 steps. Disable return_file to omit the preview. | image_url |
-| MiniMax H3 Max Text to Video | Prompt, duration, resolution, aspect ratio. Defaults to 5 seconds, 480P, 16:9. | video_url |
-| MiniMax H3 Max Image to Video | Prompt and at least one first or last frame. Choose a Dify upload or an HTTPS link for each. Defaults to 5 seconds, 480P. | video_url |
-| FFmpeg Merge Videos | Set video_url_1 and video_url_2. Slots 3 through 5 are optional. Append more using video_urls as a JSON array or one URL per line. Optional target_fps. | video_url |
-| Check Fal Job | Original model and request_id, using the same fal account. One status check per run. | url when completed |
+### MiniMax H3 Max — Text to Video
 
-Use JPEG, PNG or WebP frames up to 15 MiB each. An uploaded frame takes precedence over a URL for the same position. Dify and model limits may be lower. Videos are returned by link. Save the finished media before the links expire.
+Describe a scene and its motion. Choose the duration, resolution and aspect ratio. The default is a 5-second, 480P clip in 16:9.
 
-## Example workflow
+### MiniMax H3 Max — Image to Video
 
-1. Generate an image with the prompt "A blue ceramic cup on a light oak table in morning sunlight."
-2. Connect image_url to the first frame of two Image to Video nodes. Give the first the prompt "Slow push toward the cup" and the second "Camera moves to the right as steam rises."
-3. Connect each video_url to a separate numbered input on Merge Videos, in playback order. Expose its video_url at the workflow end. This example submits four potentially billable jobs.
+Upload a first frame, a last frame or both, or supply HTTPS image URLs. Describe how the scene should move. The default is a 5-second, 480P clip.
 
-## Recover an existing job
+### FFmpeg — Merge Videos
 
-Generation nodes return a URL only after completion. Their JSON includes model, request_id, status and the media URL. The default polling window is 540 seconds, with a maximum of 840. An outer Dify timeout may interrupt the node earlier. A timeout does not cancel a fal job.
+Connect at least two clips in playback order using `video_url_1` through `video_url_5`. For more clips, append their URLs in `video_urls`, one per line or as a JSON array.
 
-Copy the request ID from the error, the node JSON, or fal request history. Run **Check Fal Job** with the original model. For IN_QUEUE or IN_PROGRESS check again later. For COMPLETED read url. On failure check your fal history, account access and media URLs before submitting again. If submission was interrupted before an ID arrived, check history first.
+### Check Fal Job / Fetch Result
 
-## Version 0.3.4
+Select the original model and enter the `request_id` to check progress or retrieve the finished media via `url`. After a timeout, use this tool to avoid submitting the same job twice.
 
-Existing provider and tool identifiers are unchanged. Job recovery and missing-link fallbacks now use the fal owner/app queue routes. The legacy logs field on pending checks is empty to avoid copying provider logs into workflows. See the [fal queue reference](https://fal.ai/docs/documentation/model-apis/inference/queue).
+## Usage
+
+### Chatflow / Workflow Apps
+
+1. Add **Z-Image Turbo** and enter a prompt.
+2. Connect its `image_url` to two **Image to Video** nodes. Give each a different motion prompt.
+3. Pass both `video_url` outputs to **Merge Videos** and use the resulting `video_url` as the final video.
+
+### Agent Apps
+
+Add the tools your agent needs. For example, enable **Text to Video** and ask the agent to generate a short clip from a scene description.
+
+[Source code](https://github.com/lulu5049/Dify-Plugin-Fal-Aigc)
