@@ -120,6 +120,29 @@ jobs:
           "$RUNNER_TEMP/dify-plugin" plugin package . -o "${{ steps.meta.outputs.name }}"
           test -s "${{ steps.meta.outputs.name }}"
           ls -lh "${{ steps.meta.outputs.name }}"
+      - name: Fetch pinned Marketplace Toolkit
+        uses: actions/checkout@v4
+        with:
+          repository: langgenius/dify-marketplace-toolkit
+          ref: 83ee707c1dde758678f94a311f15b42d74f8c402
+          path: marketplace-toolkit
+          persist-credentials: false
+      - name: Validate packaged plugin for Marketplace
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/fal-plugin-venv/bin/activate"
+          yq --version
+          python marketplace-toolkit/validator/validate-difypkg.py \
+            "${{ steps.meta.outputs.name }}" --output-dir "$RUNNER_TEMP/validation-report"
+      - name: Upload Marketplace diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: marketplace-validation
+          path: ${{ runner.temp }}/validation-report/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Upload plugin package
         uses: actions/upload-artifact@v4
         with:
