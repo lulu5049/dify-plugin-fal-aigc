@@ -14,6 +14,9 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-latest
+    outputs:
+      package_name: ${{ steps.meta.outputs.name }}
+      version: ${{ steps.meta.outputs.version }}
     steps:
       - name: Checkout plugin source
         uses: actions/checkout@v4
@@ -28,6 +31,7 @@ jobs:
           set -euo pipefail
           VERSION="$(awk '/^version:/ {print $2; exit}' manifest.yaml | tr -d '\"')"
           echo "name=fal_aigc_${VERSION}.difypkg" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
       - name: Create runtime environment and install plugin dependencies
         shell: bash
         run: |
@@ -123,3 +127,37 @@ jobs:
           path: ${{ steps.meta.outputs.name }}
           if-no-files-found: error
           retention-days: 30
+
+  release:
+    name: Publish GitHub Release for Dify GitHub installation
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download validated Dify plugin package
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.package.outputs.package_name }}
+      - name: Publish verified package as GitHub Release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.package.outputs.version }}
+          PACKAGE: ${{ needs.package.outputs.package_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$PACKAGE"
+          TAG="v${VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG exists; verifying that the package asset is present."
+            gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fx "$PACKAGE"
+          else
+            gh release create "$TAG" "$PACKAGE" \
+              --target "$GITHUB_SHA" \
+              --title "Fal AIGC $TAG" \
+              --notes "Dify plugin release $TAG. Built with the official Dify plugin CLI and tested with the real dify_plugin SDK. Install from Dify Plugins > Install Plugin > From GitHub using the repository URL; select this version."
+          fi
+          gh release view "$TAG" --json url,assets --jq '{url: .url, assets: [.assets[].name]}'
