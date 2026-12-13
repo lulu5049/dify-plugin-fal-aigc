@@ -21,8 +21,8 @@ class CheckJobTool(Tool):
                 yield self.create_json_message({'request_id': task['request_id'], 'model': model,
                                                 'status': status,
                                                 'queue_position': state.get('queue_position'),
-                                                'logs': state.get('logs') or []})
+                                                'logs': []})
             else:
-                raise FalError(f'Fal task state {status}; request_id={task["request_id"]}; details={str(state)[:400]}')
+                raise FalError(f'Fal task state {status}; request_id={task["request_id"]}')
         except Exception as exc:
             raise ValueError(f'Fal check-job failed: {exc}') from exc

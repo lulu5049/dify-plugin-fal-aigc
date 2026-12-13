@@ -1,10 +1,11 @@
-version: 0.3.3
+version: 0.3.4
 type: plugin
 author: lulu5049
+contact: oneera.lulu@gmail.com
 name: fal_aigc
 label:
-  en_US: Fal AI Video & Images
-  zh_Hans: Fal AI 图片视频生成
+  en_US: Video Studio for fal.ai
+  zh_Hans: fal.ai 视频工作室
 description:
   en_US: Z-Image Turbo, MiniMax H3 Max text/image-to-video, and FFmpeg merging with
     final-result blocking and queue status reporting.
@@ -49,5 +50,9 @@ meta:
   minimum_dify_version: null
 created_at: '2026-10-09T00:00:00Z'
 privacy: PRIVACY.md
-repo: https://github.com/lulu5049/dify-plugin-fal-aigc
+repo: https://github.com/lulu5049/Dify-Plugin-Fal-Aigc
 verified: false
+
+network:
+  domains:
+    - queue.fal.run

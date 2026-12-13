@@ -9,8 +9,8 @@ description:
     en_US: Check a previously submitted task by its request ID and return media when
       complete.
     zh_Hans: 使用任务ID查询生成进度，并在完成后获取图片/视频。
-  llm: Poll a previously submitted Fal task, without resubmitting or extra generation
-    charges.
+  llm: Poll a previously submitted Fal task, without resubmitting the generation
+    request.
 output_schema:
   type: object
   properties:

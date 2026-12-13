@@ -2,8 +2,8 @@ identity:
   author: lulu5049
   name: fal_aigc
   label:
-    en_US: Fal AI Video & Images
-    zh_Hans: Fal AI 图片视频生成
+    en_US: Video Studio for fal.ai
+    zh_Hans: fal.ai 视频工作室
   description:
     en_US: Fal image and video generation + video merger
     zh_Hans: Fal 图片视频生成与多视频拼接

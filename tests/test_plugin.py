@@ -43,8 +43,8 @@ class Session:
     def post(self, url, **kw):
         self.posts.append((url, kw))
         return Response({'request_id': 'job-123',
-                         'status_url': 'https://queue.fal.run/minimax/h3-max/text-to-video/requests/job-123/status',
-                         'response_url': 'https://queue.fal.run/minimax/h3-max/text-to-video/requests/job-123'})
+                         'status_url': 'https://queue.fal.run/minimax/h3-max/requests/job-123/status',
+                         'response_url': 'https://queue.fal.run/minimax/h3-max/requests/job-123'})
     def get(self, url, **kw):
         self.gets.append((url, kw))
         if url.endswith('/status'):
@@ -325,3 +325,51 @@ def test_no_video_file_controls_or_downloader():
     common=(root/'tools/fal_common.py').read_text()
     for obsolete in ('media_bytes','create_blob_message','MAX_MEDIA_MB'):
         assert obsolete not in common
+
+
+@pytest.mark.parametrize('name,app', [
+    ('t2v', 'minimax/h3-max'), ('i2v', 'minimax/h3-max'),
+    ('merge', 'fal-ai/ffmpeg-api'), ('zimage', 'fal-ai/z-image'),
+])
+def test_check_existing_job_without_post(monkeypatch, name, app):
+    from tools.check_job import CheckJobTool
+    s = Session()
+    if name == 'zimage':
+        def get(url, **kw):
+            s.gets.append((url, kw))
+            return Response({'status': 'COMPLETED'} if url.endswith('/status') else
+                            {'images': [{'url': 'https://v3.fal.media/a.jpg'}]})
+        s.get = get
+    monkeypatch.setattr(fal_common.requests, 'Session', lambda: s)
+    tool = object.__new__(CheckJobTool)
+    tool.runtime = Creds()
+    model = fal_common.MODELS[name]
+    out = list(tool._invoke({'model': model, 'request_id': 'job-123'}))
+    base = f'https://queue.fal.run/{app}/requests/job-123'
+    assert [x[0] for x in s.gets] == [base + '/status', base]
+    assert not s.posts and out[-1][:2] == ('variable', 'url')
+    assert out[0][1]['model'] == model
+    s.post = lambda *args, **kwargs: Response({'request_id': 'job-123'})
+    assert fal_common.FalQueue(Creds.credentials, s).submit(model, {}) == fal_common.FalQueue.task(model, 'job-123')
+
+
+def test_partial_queue_url_and_redaction():
+    s = Session()
+    q = fal_common.FalQueue(Creds.credentials, s)
+    custom = 'https://queue.fal.run/fal-ai/z-image/requests/id/status?x=1'
+    s.post = lambda *a, **kw: Response({'request_id':'id', 'status_url':custom})
+    task = q.submit(fal_common.MODELS['zimage'], {})
+    assert task['status_url'] == custom
+    assert task['response_url'] == custom.split('/status')[0]
+    for data, code in [({'detail': 'private prompt'}, 422),
+                       ({'status':'COMPLETED', 'error':'private prompt'}, 200)]:
+        s.get = lambda *a, **kw: Response(data, code)
+        with pytest.raises(fal_common.FalError, match='request_id=id') as e:
+            q.status(task)
+        assert 'private prompt' not in str(e.value)
+
+
+@pytest.mark.parametrize('rid', ['', '..', 'id/status', 'id?x', 'a%2Fb', 'x#y'])
+def test_invalid_queue_id(rid):
+    with pytest.raises(fal_common.FalError):
+        fal_common.FalQueue.task(fal_common.MODELS['merge'], rid)

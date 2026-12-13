@@ -33,13 +33,12 @@ def _required_key(credentials):
 
 
 def _body(response):
+    if not 200 <= response.status_code < 300:
+        raise FalError(f'Fal HTTP {response.status_code}. Check the request history in fal.')
     try:
         obj = response.json()
-    except ValueError as exc:
-        raise FalError(f'Fal returned invalid JSON (HTTP {response.status_code}).') from exc
-    if response.status_code >= 400:
-        detail = obj.get('detail', obj.get('message', obj)) if isinstance(obj, dict) else obj
-        raise FalError(f'Fal HTTP {response.status_code}: {str(detail)[:500]}')
+    except ValueError:
+        raise FalError('Fal returned invalid JSON.') from None
     if not isinstance(obj, dict):
         raise FalError('Unexpected Fal response (expected object).')
     return obj
@@ -60,36 +59,49 @@ class FalQueue:
     def submit(self, model, payload):
         if model not in MODELS.values():
             raise FalError('Unsupported Fal model.')
-        response = self.session.post(f'{BASE}/{model}', json=payload,
-                                     headers=self.headers, timeout=45)
+        try:
+            response = self.session.post(f'{BASE}/{model}', json=payload,
+                                         headers=self.headers, timeout=45, allow_redirects=False)
+        except requests.RequestException:
+            raise FalError('Submission uncertain. Check fal history before retrying.') from None
         data = _body(response)
-        request_id = data.get('request_id')
-        if not request_id:
-            raise FalError('Fal did not return a request_id.')
-        return {'request_id': str(request_id), 'model': model,
-                'status_url': _queue_url(data.get('status_url') or f'{BASE}/{model}/requests/{request_id}/status'),
-                'response_url': _queue_url(data.get('response_url') or f'{BASE}/{model}/requests/{request_id}')}
+        task = self.task(model, data.get('request_id'))
+        # Prefer the provider's URLs and fill in missing fields independently.
+        for name in ('status_url', 'response_url'):
+            if data.get(name):
+                task[name] = _queue_url(data[name])
+        return task
 
     @staticmethod
     def task(model, request_id):
         if model not in MODELS.values():
             raise FalError('Unsupported model for status lookup.')
         request_id = str(request_id or '').strip()
-        if not request_id or '/' in request_id or '?' in request_id or '#' in request_id:
+        if not re.fullmatch(r'[a-zA-Z0-9_-]{1,150}', request_id):
             raise FalError('Invalid request_id.')
+        # fal routes queue reads at owner/app, even for nested endpoints.
+        app = '/'.join(model.split('/')[:2])
+        result = f'{BASE}/{app}/requests/{request_id}'
         return {'model': model, 'request_id': request_id,
-                'status_url': f'{BASE}/{model}/requests/{request_id}/status',
-                'response_url': f'{BASE}/{model}/requests/{request_id}'}
+                'status_url': result + '/status', 'response_url': result}
+
+    def _read(self, task, name, timeout):
+        try:
+            data = _body(self.session.get(_queue_url(task[name]), headers=self.headers,
+                                          timeout=timeout, allow_redirects=False))
+            if data.get('error'):
+                raise FalError('Fal reported a task error. Check the fal dashboard.')
+            return data
+        except requests.RequestException:
+            raise FalError(f"Queue connection failed. Check Fal Job with request_id={task['request_id']}") from None
+        except FalError as exc:
+            raise FalError(f"{exc} request_id={task['request_id']}") from exc
 
     def status(self, task):
-        response = self.session.get(_queue_url(task['status_url']), headers=self.headers,
-                                    params={'logs': '1'}, timeout=25)
-        return _body(response)
+        return self._read(task, 'status_url', 25)
 
     def result(self, task):
-        response = self.session.get(_queue_url(task['response_url']), headers=self.headers,
-                                    timeout=45)
-        return _body(response)
+        return self._read(task, 'response_url', 45)
 
     def events(self, task, wait_seconds=540, poll_interval=3):
         """Generate Fal queue events; return a result only for a terminal success.
@@ -101,7 +113,7 @@ class FalQueue:
             seconds = float(wait_seconds)
         except (ValueError, TypeError) as exc:
             raise FalError('wait_seconds must be numeric.') from exc
-        if seconds <= 0 or seconds > MAX_WAIT_SECONDS:
+        if not 1 <= seconds <= MAX_WAIT_SECONDS:
             raise FalError(f'wait_seconds must be 1..{MAX_WAIT_SECONDS}.')
         deadline = time.monotonic() + seconds
         last_report = None
@@ -113,14 +125,10 @@ class FalQueue:
             if status not in ('IN_QUEUE', 'IN_PROGRESS', 'COMPLETED', 'FAILED', 'CANCELLED'):
                 raise FalError(f"Fal returned an unexpected job status {status!r}; request_id={task['request_id']}")
             queue_position = response.get('queue_position') if status == 'IN_QUEUE' else None
-            logs = response.get('logs') or []
-            last_log = next((str(x.get('message'))[:160] for x in reversed(logs)
-                             if isinstance(x, dict) and x.get('message')), '')
-            signature = (status, queue_position, last_log)
+            signature = (status, queue_position)
             now = time.monotonic()
             if status != last_report or signature != last_emit or now - getattr(self, '_last_heartbeat', 0) >= 15:
-                event = {'status': status, 'queue_position': queue_position,
-                         'last_log': last_log}
+                event = {'status': status, 'queue_position': queue_position}
                 if not history or history[-1] != event:
                     history.append(event)
                     history = history[-60:]
@@ -132,8 +140,7 @@ class FalQueue:
                 yield {'kind': 'result', 'result': self.result(task), 'history': history}
                 return
             if status in ('FAILED', 'CANCELLED'):
-                error = response.get('error') or response.get('detail') or response.get('message') or status
-                raise FalError(f"Fal task {status}: {str(error)[:450]}; request_id={task['request_id']}")
+                raise FalError(f"Fal task {status}; request_id={task['request_id']}")
             if time.monotonic() >= deadline:
                 raise FalError(f"Fal task is still {status} after {seconds:g}s; request_id={task['request_id']}; "
                                "the task may still be running on Fal. Check it by ID to avoid paying for a duplicate.")
@@ -276,9 +283,9 @@ def output_messages(tool, model, task, result, include_image_preview=True, url_v
     media = data.get('images', []) if is_image else [data.get('video', {})]
     if not isinstance(media, list) or not media:
         raise FalError('Fal completed without a media file.')
-    urls = [m.get('url') for m in media if isinstance(m, dict) and m.get('url')]
+    urls = [m.get('url') for m in media if isinstance(m, dict) and isinstance(m.get('url'), str) and _is_public_https_url(m['url'])]
     if not urls:
-        raise FalError('Fal completed without a media URL.')
+        raise FalError(f"Missing valid media URL; request_id={task['request_id']}")
     media_key = 'image_url' if is_image else 'video_url'
     overview = {'request_id': task['request_id'], 'model': model,
                 'status': 'COMPLETED', media_key: urls[0]}
